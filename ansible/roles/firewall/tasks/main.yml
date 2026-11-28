@@ -1,0 +1,80 @@
+---
+- name: Install UFW firewall
+  ansible.builtin.apt:
+    name: ufw
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Configure firewall
+  when: not ansible_check_mode
+  block:
+    - name: Configure IPv6 firewall support
+      ansible.builtin.lineinfile:
+        path: /etc/default/ufw
+        regexp: '^IPV6='
+        line: "IPV6={{ 'yes' if firewall_ipv6_enabled else 'no' }}"
+
+    - name: Configure allowed incoming firewall rules
+      community.general.ufw:
+        rule: allow
+        port: "{{ item.port }}"
+        proto: "{{ item.proto }}"
+        from_ip: "{{ item.from_ip }}"
+        comment: "{{ item.comment }}"
+      loop: "{{ firewall_allowed_rules }}"
+      loop_control:
+        label: "{{ item.comment }}"
+
+    - name: Configure default incoming policy
+      community.general.ufw:
+        direction: incoming
+        policy: "{{ firewall_default_incoming_policy }}"
+
+    - name: Configure default outgoing policy
+      community.general.ufw:
+        direction: outgoing
+        policy: "{{ firewall_default_outgoing_policy }}"
+
+    - name: Configure default routed policy
+      community.general.ufw:
+        direction: routed
+        policy: "{{ firewall_default_routed_policy }}"
+
+    - name: Configure firewall logging
+      community.general.ufw:
+        logging: "{{ firewall_logging }}"
+
+    - name: Enable UFW firewall
+      community.general.ufw:
+        state: enabled
+
+    - name: Verify SSH connectivity after firewall activation
+      ansible.builtin.command:
+        argv:
+          - ssh
+          - -o
+          - BatchMode=yes
+          - -o
+          - PreferredAuthentications=publickey
+          - -o
+          - ControlMaster=no
+          - -o
+          - ControlPath=none
+          - -o
+          - ConnectTimeout=10
+          - "{{ ansible_user }}@{{ ansible_host }}"
+          - "true"
+      delegate_to: localhost
+      become: false
+      changed_when: false
+
+    - name: Read firewall status
+      ansible.builtin.command:
+        cmd: /usr/sbin/ufw status verbose
+      register: firewall_status
+      changed_when: false
+
+    - name: Display firewall status
+      ansible.builtin.debug:
+        var: firewall_status.stdout_lines

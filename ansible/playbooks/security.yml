@@ -10,3 +10,9 @@
       tags:
         - security
         - ssh
+
+    - role: firewall
+      when: firewall_enabled | bool
+      tags:
+        - security
+        - firewall
