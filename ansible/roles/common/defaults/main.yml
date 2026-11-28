@@ -1,0 +1,28 @@
+---
+common_timezone: Europe/Berlin
+
+common_manage_hostname: true
+
+common_apt_cache_valid_time: 3600
+
+common_packages:
+  - ca-certificates
+  - curl
+  - wget
+  - git
+  - vim
+  - nano
+  - htop
+  - tree
+  - jq
+  - unzip
+  - zip
+  - rsync
+  - acl
+  - lsof
+  - dnsutils
+  - iputils-ping
+  - net-tools
+  - smartmontools
+  - lvm2
+  - python3-apt

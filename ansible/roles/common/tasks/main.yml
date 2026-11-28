@@ -1,0 +1,58 @@
+---
+- name: Validate supported operating system
+  ansible.builtin.assert:
+    that:
+      - ansible_facts['distribution'] == "Ubuntu"
+    fail_msg: "This role currently supports Ubuntu only."
+
+- name: Configure server hostname
+  ansible.builtin.hostname:
+    name: "{{ server_hostname | default(inventory_hostname) }}"
+  when: common_manage_hostname | bool
+
+- name: Update APT package cache
+  ansible.builtin.apt:
+    update_cache: true
+    cache_valid_time: "{{ common_apt_cache_valid_time }}"
+
+- name: Install common system packages
+  ansible.builtin.apt:
+    name: "{{ common_packages }}"
+    state: present
+
+- name: Read current system timezone
+  ansible.builtin.command:
+    cmd: timedatectl show --property=Timezone --value
+  register: common_current_timezone
+  changed_when: false
+  check_mode: false
+
+- name: Configure system timezone
+  ansible.builtin.command:
+    cmd: "timedatectl set-timezone {{ common_timezone }}"
+  when: common_current_timezone.stdout != common_timezone
+  changed_when: true
+
+- name: Create application base directory
+  ansible.builtin.file:
+    path: "{{ application_base_directory }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Create storage base directory
+  ansible.builtin.file:
+    path: "{{ storage_base_directory }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0750"
+
+- name: Create backup base directory
+  ansible.builtin.file:
+    path: "{{ backup_base_directory }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0700"

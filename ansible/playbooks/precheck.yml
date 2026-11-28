@@ -1,0 +1,39 @@
+---
+- name: Validate home cloud infrastructure
+  hosts: home_cloud
+  gather_facts: true
+  become: false
+
+  tasks:
+    - name: Validate operating system requirements
+      ansible.builtin.assert:
+        that:
+          - ansible_facts['distribution'] == "Ubuntu"
+          - ansible_facts['distribution_version'] is version('26.04', '>=')
+          - ansible_facts['architecture'] == "x86_64"
+          - ansible_facts['memtotal_mb'] >= 4096
+        fail_msg: "Server does not meet infrastructure requirements."
+        success_msg: "Server meets infrastructure requirements."
+
+    - name: Display server information
+      ansible.builtin.debug:
+        msg:
+          hostname: "{{ ansible_facts['hostname'] }}"
+          distribution: "{{ ansible_facts['distribution'] }}"
+          version: "{{ ansible_facts['distribution_version'] }}"
+          kernel: "{{ ansible_facts['kernel'] }}"
+          architecture: "{{ ansible_facts['architecture'] }}"
+          cpu: "{{ ansible_facts['processor_vcpus'] }}"
+          memory_mb: "{{ ansible_facts['memtotal_mb'] }}"
+          ipv4: "{{ ansible_facts['default_ipv4']['address'] }}"
+          python: "{{ ansible_facts['python_version'] }}"
+
+    - name: Check root filesystem usage
+      ansible.builtin.command:
+        cmd: df -h /
+      register: root_filesystem
+      changed_when: false
+
+    - name: Display root filesystem usage
+      ansible.builtin.debug:
+        var: root_filesystem.stdout_lines

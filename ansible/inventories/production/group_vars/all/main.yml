@@ -1,0 +1,27 @@
+---
+# General system configuration
+system_timezone: Europe/Berlin
+
+# Network configuration
+home_network_cidr: "192.168.178.0/24"
+
+# Privilege escalation
+ansible_become_password: "{{ vault_ansible_become_password }}"
+
+# Application directories
+application_base_directory: /srv/apps
+storage_base_directory: /srv/storage
+backup_base_directory: /srv/backups
+
+# Security configuration
+ssh_port: 22
+ssh_permit_root_login: false
+
+# Feature flags
+docker_enabled: true
+cockpit_enabled: true
+nextcloud_enabled: false
+immich_enabled: false
+nginx_enabled: false
+vpn_enabled: false
+backup_enabled: false

@@ -1,0 +1,6 @@
+---
+- name: Validate infrastructure
+  ansible.builtin.import_playbook: precheck.yml
+
+- name: Bootstrap infrastructure
+  ansible.builtin.import_playbook: bootstrap.yml

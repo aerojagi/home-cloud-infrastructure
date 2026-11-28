@@ -1,0 +1,16 @@
+---
+server_hostname: home-cloud-01
+
+server_environment: production
+
+server_description: "Home private cloud server"
+
+server_network_interface: eno1
+
+# Existing LVM configuration
+storage_volume_group: ubuntu-vg
+storage_root_logical_volume: ubuntu-lv
+
+# Prevent accidental storage modifications
+storage_configuration_enabled: false
+storage_allow_disk_format: false
