@@ -1,0 +1,12 @@
+---
+- name: Configure home cloud security baseline
+  hosts: home_cloud
+  become: true
+  gather_facts: true
+
+  roles:
+    - role: ssh_hardening
+      when: ssh_hardening_enabled | bool
+      tags:
+        - security
+        - ssh

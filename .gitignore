@@ -25,3 +25,6 @@ vault-password.txt
 
 # Logs
 *.log
+# Ansible Vault password files
+.vaultkey
+.vaultkey*
