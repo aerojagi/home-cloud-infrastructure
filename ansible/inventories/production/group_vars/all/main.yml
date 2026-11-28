@@ -25,3 +25,13 @@ immich_enabled: false
 nginx_enabled: false
 vpn_enabled: false
 backup_enabled: false
+
+# Firewall configuration
+firewall_enabled: true
+firewall_ipv6_enabled: true
+
+firewall_allowed_rules:
+  - port: "{{ ssh_port | string }}"
+    proto: tcp
+    from_ip: "{{ home_network_cidr }}"
+    comment: "Allow SSH from home network"
