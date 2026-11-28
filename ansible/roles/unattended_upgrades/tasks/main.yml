@@ -1,0 +1,62 @@
+---
+- name: Install unattended upgrades package
+  ansible.builtin.apt:
+    name: unattended-upgrades
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Deploy APT periodic configuration
+  ansible.builtin.template:
+    src: 99-home-cloud-periodic.j2
+    dest: /etc/apt/apt.conf.d/99-home-cloud-periodic
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Deploy unattended upgrades policy
+  ansible.builtin.template:
+    src: 99-home-cloud-upgrades.j2
+    dest: /etc/apt/apt.conf.d/99-home-cloud-upgrades
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Enable and start APT timers
+  ansible.builtin.systemd_service:
+    name: "{{ item }}"
+    enabled: true
+    state: started
+  loop:
+    - apt-daily.timer
+    - apt-daily-upgrade.timer
+  when: not ansible_check_mode
+
+- name: Read effective APT configuration
+  ansible.builtin.command:
+    cmd: /usr/bin/apt-config dump
+  register: unattended_upgrades_apt_config
+  changed_when: false
+  when: not ansible_check_mode
+
+- name: Display automatic update configuration
+  ansible.builtin.debug:
+    msg: >-
+      {{
+        unattended_upgrades_apt_config.stdout_lines
+        | select('match',
+          '^(APT::Periodic::|Unattended-Upgrade::)')
+        | list
+      }}
+  when: not ansible_check_mode
+
+- name: Check whether server reboot is required
+  ansible.builtin.stat:
+    path: /var/run/reboot-required
+  register: unattended_upgrades_reboot_required
+
+- name: Display reboot requirement
+  ansible.builtin.debug:
+    msg: >-
+      Server reboot required:
+      {{ unattended_upgrades_reboot_required.stat.exists }}

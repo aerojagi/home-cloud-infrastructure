@@ -35,3 +35,12 @@ firewall_allowed_rules:
     proto: tcp
     from_ip: "{{ home_network_cidr }}"
     comment: "Allow SSH from home network"
+
+# Automatic security updates
+unattended_upgrades_enabled: true
+unattended_upgrades_update_package_lists: "1"
+unattended_upgrades_interval: "1"
+unattended_upgrades_automatic_reboot: "false"
+unattended_upgrades_remove_unused_dependencies: "false"
+unattended_upgrades_remove_unused_kernel_packages: "false"
+

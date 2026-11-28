@@ -16,3 +16,9 @@
       tags:
         - security
         - firewall
+    
+    - role: unattended_upgrades
+      when: unattended_upgrades_enabled | bool
+      tags:
+        - security
+        - updates        
