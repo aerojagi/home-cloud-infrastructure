@@ -1,0 +1,11 @@
+# Managed by Ansible
+# Manual changes will be overwritten.
+
+PermitRootLogin {{ ssh_hardening_permit_root_login }}
+PasswordAuthentication {{ ssh_hardening_password_authentication }}
+PubkeyAuthentication {{ ssh_hardening_pubkey_authentication }}
+KbdInteractiveAuthentication {{ ssh_hardening_kbd_interactive_authentication }}
+MaxAuthTries {{ ssh_hardening_max_auth_tries }}
+LoginGraceTime {{ ssh_hardening_login_grace_time }}
+X11Forwarding {{ ssh_hardening_x11_forwarding }}
+PermitEmptyPasswords no
