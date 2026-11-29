@@ -1,0 +1,71 @@
+---
+- name: Create Docker configuration directories
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  loop:
+    - /etc/docker
+    - /etc/containerd
+    - /etc/systemd/system/docker.service.d
+    - /etc/systemd/system/containerd.service.d
+
+- name: Create containerd storage directory
+  ansible.builtin.file:
+    path: "{{ docker_containerd_root }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0711"
+
+- name: Configure Docker daemon
+  ansible.builtin.template:
+    src: daemon.json.j2
+    dest: /etc/docker/daemon.json
+    owner: root
+    group: root
+    mode: "0644"
+    backup: true
+    validate: '/usr/bin/dockerd --validate --config-file=%s'
+  notify: Restart Docker
+
+- name: Configure containerd
+  ansible.builtin.template:
+    src: containerd-config.toml.j2
+    dest: /etc/containerd/config.toml
+    owner: root
+    group: root
+    mode: "0644"
+    backup: true
+  notify:
+    - Restart containerd
+    - Restart Docker
+
+- name: Configure service storage dependencies
+  ansible.builtin.template:
+    src: storage-dependency.conf.j2
+    dest: "/etc/systemd/system/{{ item }}.service.d/10-storage.conf"
+    owner: root
+    group: root
+    mode: "0644"
+  loop:
+    - docker
+    - containerd
+  notify:
+    - Reload systemd
+    - Restart containerd
+    - Restart Docker
+
+- name: Apply Docker configuration handlers
+  ansible.builtin.meta: flush_handlers
+
+- name: Enable and start container services
+  ansible.builtin.systemd_service:
+    name: "{{ item }}"
+    enabled: "{{ docker_service_enabled }}"
+    state: started
+  loop:
+    - containerd.service
+    - docker.service

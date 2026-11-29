@@ -1,0 +1,69 @@
+---
+- name: Verify Docker storage mount
+  ansible.builtin.command:
+    argv:
+      - findmnt
+      - --mountpoint
+      - "{{ docker_data_root }}"
+      - --noheadings
+      - --output
+      - FSTYPE
+  register: docker_storage_mount
+  changed_when: false
+  check_mode: false
+
+- name: Verify application storage mount
+  ansible.builtin.command:
+    argv:
+      - findmnt
+      - --mountpoint
+      - "{{ docker_application_directory }}"
+      - --noheadings
+      - --output
+      - FSTYPE
+  register: docker_application_mount
+  changed_when: false
+  check_mode: false
+
+- name: Validate Docker prerequisites
+  ansible.builtin.assert:
+    that:
+      - ansible_facts['distribution'] == 'Ubuntu'
+      - ansible_facts['architecture'] == 'x86_64'
+      - ansible_facts['memtotal_mb'] | int >= 4096
+      - docker_storage_mount.stdout | trim == 'ext4'
+      - docker_application_mount.stdout | trim == 'ext4'
+    fail_msg: >-
+      Docker prerequisites are not satisfied.
+      Verify dedicated storage mounts before installation.
+    success_msg: "Docker infrastructure prerequisites satisfied."
+
+- name: Inspect existing containerd storage
+  ansible.builtin.stat:
+    path: /var/lib/containerd
+  register: docker_existing_containerd_storage
+
+- name: Check existing containerd data
+  ansible.builtin.command:
+    argv:
+      - find
+      - /var/lib/containerd
+      - -mindepth
+      - "1"
+      - -maxdepth
+      - "1"
+      - -print
+      - -quit
+  register: docker_existing_containerd_contents
+  changed_when: false
+  check_mode: false
+  when: docker_existing_containerd_storage.stat.exists
+
+- name: Protect existing containerd data
+  ansible.builtin.assert:
+    that:
+      - docker_existing_containerd_contents.stdout | trim == ''
+    fail_msg: >-
+      Existing containerd data detected.
+      Storage migration must be reviewed before proceeding.
+  when: docker_existing_containerd_storage.stat.exists

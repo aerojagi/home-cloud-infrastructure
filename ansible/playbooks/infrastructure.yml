@@ -9,3 +9,9 @@
       tags:
         - infrastructure
         - storage
+    
+    - role: docker
+      when: docker_enabled | bool
+      tags:
+        - infrastructure
+        - docker

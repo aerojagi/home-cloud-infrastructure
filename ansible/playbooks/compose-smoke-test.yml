@@ -1,0 +1,68 @@
+---
+- name: Deploy an Nginx Compose smoke test
+  hosts: home_cloud
+  become: true
+  gather_facts: false
+
+  vars:
+    smoke_test_directory: "{{ docker_application_directory }}/compose-smoke-test"
+
+  tasks:
+    - name: Verify application storage is mounted
+      ansible.builtin.command:
+        argv:
+          - findmnt
+          - --mountpoint
+          - "{{ docker_application_directory }}"
+          - --noheadings
+      changed_when: false
+
+    - name: Create the Compose project directory
+      ansible.builtin.file:
+        path: "{{ smoke_test_directory }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: Write the test page
+      ansible.builtin.copy:
+        dest: "{{ smoke_test_directory }}/index.html"
+        owner: root
+        group: root
+        mode: "0644"
+        content: |
+          <h1>Home cloud Compose smoke test</h1>
+
+    - name: Write the Compose configuration
+      ansible.builtin.copy:
+        dest: "{{ smoke_test_directory }}/compose.yaml"
+        owner: root
+        group: root
+        mode: "0644"
+        content: |
+          services:
+            nginx:
+              image: nginx:stable-alpine
+              ports:
+                - "127.0.0.1:8080:80"
+              volumes:
+                - "./index.html:/usr/share/nginx/html/index.html:ro"
+
+    - name: Start the Compose project
+      community.docker.docker_compose_v2:
+        project_src: "{{ smoke_test_directory }}"
+        state: present
+        pull: missing
+
+    - name: Verify Nginx serves the mounted test page
+      ansible.builtin.uri:
+        url: http://127.0.0.1:8080/
+        return_content: true
+        use_proxy: false
+      register: smoke_test_response
+      until: >-
+        smoke_test_response.status | default(0) == 200 and
+        'Home cloud Compose smoke test' in (smoke_test_response.content | default(''))
+      retries: 10
+      delay: 2
