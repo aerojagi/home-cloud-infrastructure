@@ -1,6 +1,9 @@
 ---
-- name: Validate infrastructure
+- name: Run infrastructure prechecks
   ansible.builtin.import_playbook: precheck.yml
 
-- name: Bootstrap infrastructure
+- name: Bootstrap home cloud infrastructure
   ansible.builtin.import_playbook: bootstrap.yml
+
+- name: Configure security baseline
+  ansible.builtin.import_playbook: security.yml
