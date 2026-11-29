@@ -1,0 +1,14 @@
+---
+- name: Run Docker infrastructure prechecks
+  ansible.builtin.import_tasks: precheck.yml
+
+- name: Install Docker infrastructure
+  ansible.builtin.import_tasks: install.yml
+
+- name: Configure Docker infrastructure
+  ansible.builtin.import_tasks: configure.yml
+  when: not ansible_check_mode
+
+- name: Verify Docker infrastructure
+  ansible.builtin.import_tasks: verify.yml
+  when: not ansible_check_mode

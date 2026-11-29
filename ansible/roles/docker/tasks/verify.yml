@@ -1,0 +1,49 @@
+---
+- name: Read Docker version
+  ansible.builtin.command:
+    cmd: docker --version
+  register: docker_version_result
+  changed_when: false
+
+- name: Read Docker Compose version
+  ansible.builtin.command:
+    cmd: docker compose version
+  register: docker_compose_version_result
+  changed_when: false
+
+- name: Read containerd version
+  ansible.builtin.command:
+    cmd: containerd --version
+  register: docker_containerd_version_result
+  changed_when: false
+
+- name: Read Docker runtime information
+  ansible.builtin.command:
+    argv:
+      - docker
+      - info
+      - --format
+      - "{{ '{{json .}}' }}"
+  register: docker_runtime_information
+  changed_when: false
+
+- name: Parse Docker runtime information
+  ansible.builtin.set_fact:
+    docker_runtime_details: >-
+      {{ docker_runtime_information.stdout | from_json }}
+
+- name: Verify Docker data directory
+  ansible.builtin.assert:
+    that:
+      - docker_runtime_details.DockerRootDir == docker_data_root
+      - docker_runtime_details.LoggingDriver == docker_log_driver
+    fail_msg: "Docker runtime configuration does not match inventory."
+
+- name: Display installed container runtime versions
+  ansible.builtin.debug:
+    msg:
+      - "{{ docker_version_result.stdout }}"
+      - "{{ docker_compose_version_result.stdout }}"
+      - "{{ docker_containerd_version_result.stdout }}"
+      - "Docker root: {{ docker_runtime_details.DockerRootDir }}"
+      - "Logging driver: {{ docker_runtime_details.LoggingDriver }}"

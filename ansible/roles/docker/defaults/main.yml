@@ -1,0 +1,24 @@
+---
+docker_enabled: false
+
+docker_packages:
+  - docker.io
+  - docker-compose-v2
+  - containerd
+
+docker_data_root: /var/lib/docker
+docker_containerd_root: /var/lib/docker/containerd
+
+docker_application_directory: /srv/apps
+
+docker_log_driver: json-file
+docker_log_max_size: "10m"
+docker_log_max_files: "3"
+
+docker_live_restore: true
+
+docker_service_enabled: true
+
+docker_users: []
+
+docker_smoke_test_enabled: false
