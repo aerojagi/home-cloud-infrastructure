@@ -1,0 +1,77 @@
+---
+- name: Deploy Ring MQTT
+  hosts: home_cloud
+  become: true
+  gather_facts: false
+
+  vars:
+    ring_mqtt_directory: "{{ docker_application_directory }}/ring-mqtt"
+
+  vars_prompt:
+    - name: ring_mqtt_broker_password
+      prompt: "MQTT password for the ringmqtt account"
+      private: true
+
+  tasks:
+    - name: Verify application storage is mounted
+      ansible.builtin.command:
+        argv:
+          - findmnt
+          - --mountpoint
+          - "{{ docker_application_directory }}"
+          - --noheadings
+      changed_when: false
+
+    - name: Create the Ring MQTT data directory
+      ansible.builtin.file:
+        path: "{{ ring_mqtt_directory }}/data"
+        state: directory
+        owner: root
+        group: root
+        mode: "0700"
+
+    - name: Write Ring MQTT broker settings
+      ansible.builtin.copy:
+        dest: "{{ ring_mqtt_directory }}/data/config.json"
+        owner: root
+        group: root
+        mode: "0600"
+        content: |
+          {
+            "mqtt_url": {{ ('mqtt://ringmqtt:' ~ (ring_mqtt_broker_password | urlencode | replace('/', '%2F')) ~ '@mosquitto:1883') | to_json }},
+            "enable_cameras": true,
+            "ring_topic": "ring"
+          }
+      no_log: true
+      diff: false
+      register: ring_mqtt_config
+
+    - name: Write the Ring MQTT Compose configuration
+      ansible.builtin.copy:
+        dest: "{{ ring_mqtt_directory }}/compose.yaml"
+        owner: root
+        group: root
+        mode: "0644"
+        content: |
+          services:
+            ring-mqtt:
+              image: docker.io/tsightler/ring-mqtt:5.9.3
+              restart: unless-stopped
+              ports:
+                - "127.0.0.1:55123:55123"
+              volumes:
+                - "./data:/data"
+              networks:
+                - mqtt
+
+          networks:
+            mqtt:
+              external: true
+              name: home-mqtt
+
+    - name: Start Ring MQTT
+      community.docker.docker_compose_v2:
+        project_src: "{{ ring_mqtt_directory }}"
+        state: present
+        pull: missing
+        recreate: "{{ 'always' if ring_mqtt_config.changed else 'auto' }}"

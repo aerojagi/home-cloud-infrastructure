@@ -1,0 +1,78 @@
+---
+- name: Deploy the home cloud MQTT broker
+  hosts: home_cloud
+  become: true
+  gather_facts: false
+
+  vars:
+    mosquitto_directory: "{{ docker_application_directory }}/mosquitto"
+
+  tasks:
+    - name: Verify application storage is mounted
+      ansible.builtin.command:
+        argv:
+          - findmnt
+          - --mountpoint
+          - "{{ docker_application_directory }}"
+          - --noheadings
+      changed_when: false
+
+    - name: Check that the Mosquitto password file exists
+      ansible.builtin.stat:
+        path: "{{ mosquitto_directory }}/config/passwd"
+      register: mosquitto_password_file
+
+    - name: Require the MQTT account before starting the broker
+      ansible.builtin.assert:
+        that:
+          - mosquitto_password_file.stat.isreg | default(false)
+        fail_msg: Create the Mosquitto password file on the server first.
+
+    - name: Write the broker configuration
+      ansible.builtin.copy:
+        dest: "{{ mosquitto_directory }}/config/mosquitto.conf"
+        owner: root
+        group: root
+        mode: "0644"
+        content: |
+          listener 1883
+          allow_anonymous false
+          password_file /mosquitto/config/passwd
+          persistence true
+          persistence_location /mosquitto/data/
+      register: mosquitto_config
+
+    - name: Create the shared MQTT network
+      community.docker.docker_network:
+        name: home-mqtt
+        state: present
+
+    - name: Write the Compose configuration
+      ansible.builtin.copy:
+        dest: "{{ mosquitto_directory }}/compose.yaml"
+        owner: root
+        group: root
+        mode: "0644"
+        content: |
+          services:
+            mosquitto:
+              image: eclipse-mosquitto:2
+              restart: unless-stopped
+              ports:
+                - "127.0.0.1:1883:1883"
+              volumes:
+                - "./config:/mosquitto/config"
+                - "./data:/mosquitto/data"
+              networks: [mqtt]
+
+          networks:
+            mqtt:
+              external: true
+              name: home-mqtt
+
+    - name: Start the Mosquitto broker
+      community.docker.docker_compose_v2:
+        project_src: "{{ mosquitto_directory }}"
+        state: present
+        pull: missing
+        recreate: "{{ 'always' if mosquitto_config.changed else 'auto' }}"

@@ -1,0 +1,143 @@
+---
+- name: Deploy the Front Door recorder
+  hosts: home_cloud
+  become: true
+  gather_facts: false
+
+  vars:
+    recording_directory: "{{ docker_application_directory }}/ring-recordings"
+    front_door_topic: "ring/0e99d29e-97e6-4c09-a985-b3b126908851/camera/187f8834aba3"
+    front_door_rtsp: "rtsp://127.0.0.1:8554/187f8834aba3_live"
+
+  vars_prompt:
+    - name: recorder_mqtt_password
+      prompt: "Mosquitto password for ringmqtt"
+      private: true
+
+  tasks:
+    - name: Verify application storage is mounted
+      ansible.builtin.command:
+        argv:
+          - findmnt
+          - --mountpoint
+          - "{{ docker_application_directory }}"
+          - --noheadings
+      changed_when: false
+
+    - name: Install recorder dependencies
+      ansible.builtin.apt:
+        name:
+          - ffmpeg
+          - mosquitto-clients
+        state: present
+        update_cache: true
+        cache_valid_time: 86400
+
+    - name: Create a dedicated recorder account
+      ansible.builtin.user:
+        name: ring-recorder
+        system: true
+        create_home: false
+        shell: /usr/sbin/nologin
+
+    - name: Create the recorder directories
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: directory
+        owner: ring-recorder
+        mode: "0700"
+      loop:
+        - /etc/ring-recorder
+        - "{{ recording_directory }}"
+
+    - name: Write the MQTT client configuration
+      ansible.builtin.copy:
+        dest: /etc/ring-recorder/mosquitto_sub
+        owner: ring-recorder
+        mode: "0600"
+        content: |
+          -u ringmqtt
+          -P {{ recorder_mqtt_password }}
+      no_log: true
+      diff: false
+      notify: Restart the recorder
+
+    - name: Install the event recorder
+      ansible.builtin.copy:
+        dest: /usr/local/bin/ring-recorder
+        owner: root
+        group: root
+        mode: "0755"
+        content: |
+          #!/bin/bash
+          set -euo pipefail
+
+          record_clip() {
+            local clip
+            clip="{{ recording_directory }}/front-door-$(date -u +%Y%m%dT%H%M%S%NZ)"
+
+            if /usr/bin/timeout --kill-after=5s 60s /usr/bin/ffmpeg \
+              -nostdin -hide_banner -loglevel warning \
+              -rtsp_transport tcp -i {{ front_door_rtsp | quote }} \
+              -t 30 -map 0:v:0 -map '0:a?' -c copy \
+              -f matroska "$clip.partial"; then
+              mv -- "$clip.partial" "$clip.mkv"
+              printf 'Saved %s.mkv\n' "$clip"
+            else
+              rm -f -- "$clip.partial"
+              printf 'Recording failed for %s\n' "$clip" >&2
+            fi
+          }
+
+          /usr/bin/mosquitto_sub -h 127.0.0.1 -p 1883 \
+            -t {{ (front_door_topic ~ '/motion/state') | quote }} \
+            -t {{ (front_door_topic ~ '/ding/state') | quote }} \
+            -R |
+          while IFS= read -r event; do
+            [[ "$event" == ON ]] || continue
+            /usr/bin/flock -n /run/ring-recorder/record.lock \
+              /bin/bash -c "$(declare -f record_clip); record_clip" &
+          done
+      notify: Restart the recorder
+
+    - name: Install the recorder systemd service
+      ansible.builtin.copy:
+        dest: /etc/systemd/system/ring-recorder.service
+        owner: root
+        group: root
+        mode: "0644"
+        content: |
+          [Unit]
+          Description=Record Front Door clips on Ring MQTT events
+          Wants=docker.service
+          After=docker.service
+          RequiresMountsFor={{ recording_directory }}
+          StartLimitIntervalSec=0
+
+          [Service]
+          User=ring-recorder
+          Environment=XDG_CONFIG_HOME=/etc/ring-recorder
+          RuntimeDirectory=ring-recorder
+          RuntimeDirectoryMode=0700
+          UMask=0077
+          ExecStart=/usr/local/bin/ring-recorder
+          Restart=always
+          RestartSec=5s
+
+          [Install]
+          WantedBy=multi-user.target
+      notify: Restart the recorder
+
+    - name: Enable the recorder at boot and start it now
+      ansible.builtin.systemd_service:
+        name: ring-recorder.service
+        daemon_reload: true
+        enabled: true
+        state: started
+
+  handlers:
+    - name: Restart the recorder
+      ansible.builtin.systemd_service:
+        name: ring-recorder.service
+        daemon_reload: true
+        state: restarted
