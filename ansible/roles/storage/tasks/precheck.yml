@@ -1,0 +1,117 @@
+---
+- name: Read volume group information
+  ansible.builtin.command:
+    argv:
+      - /usr/sbin/vgs
+      - --reportformat
+      - json
+      - --units
+      - b
+      - --nosuffix
+      - -o
+      - vg_name,vg_size,vg_free
+      - "{{ storage_volume_group }}"
+  register: storage_vg_information
+  changed_when: false
+  check_mode: false
+
+- name: Parse volume group information
+  ansible.builtin.set_fact:
+    storage_vg_details: >-
+      {{
+        (storage_vg_information.stdout | from_json)
+        .report[0].vg[0]
+      }}
+
+- name: Read existing logical volumes
+  ansible.builtin.command:
+    argv:
+      - /usr/sbin/lvs
+      - --reportformat
+      - json
+      - --units
+      - b
+      - --nosuffix
+      - -o
+      - lv_name,lv_size
+      - "{{ storage_volume_group }}"
+  register: storage_lv_information
+  changed_when: false
+  check_mode: false
+
+- name: Parse existing logical volumes
+  ansible.builtin.set_fact:
+    storage_existing_lvs: >-
+      {{
+        (storage_lv_information.stdout | from_json)
+        .report[0].lv
+      }}
+
+- name: Initialize required storage capacity
+  ansible.builtin.set_fact:
+    storage_required_gib: 0
+
+- name: Validate requested logical volumes
+  ansible.builtin.assert:
+    that:
+      - item.name != storage_root_logical_volume
+      - item.mount_point != '/'
+      - item.mount_point != '/boot'
+      - item.mount_point != '/boot/efi'
+      - item.size_gib | int > 0
+      - item.filesystem == 'ext4'
+      - not storage_allow_lv_shrink | bool
+    fail_msg: "Unsafe storage configuration detected."
+  loop: "{{ storage_logical_volumes }}"
+
+- name: Verify existing logical volume sizes
+  ansible.builtin.assert:
+    that:
+      - >-
+        (storage_existing_lvs
+        | selectattr('lv_name', 'equalto', item.name)
+        | map(attribute='lv_size')
+        | first | float)
+        == (item.size_gib | int * 1073741824)
+    fail_msg: >-
+      Existing logical volume size differs from the requested size.
+      Automatic resizing is not permitted.
+  loop: "{{ storage_logical_volumes }}"
+  when: >-
+    item.name in
+    (storage_existing_lvs | map(attribute='lv_name') | list)
+
+- name: Calculate required capacity for new volumes
+  ansible.builtin.set_fact:
+    storage_required_gib: >-
+      {{ storage_required_gib | int + item.size_gib | int }}
+  loop: "{{ storage_logical_volumes }}"
+  when: >-
+    item.name not in
+    (storage_existing_lvs | map(attribute='lv_name') | list)
+
+- name: Validate available volume group capacity
+  ansible.builtin.assert:
+    that:
+      - >-
+        (storage_vg_details.vg_free | float / 1073741824)
+        >=
+        (storage_required_gib | int
+        + storage_minimum_vg_reserve_gib | int)
+    fail_msg: "Insufficient free LVM capacity."
+    success_msg: "Sufficient LVM capacity is available."
+
+- name: Display storage capacity plan
+  ansible.builtin.debug:
+    msg:
+      - "Volume group: {{ storage_volume_group }}"
+      - >-
+        Available capacity:
+        {{ (storage_vg_details.vg_free | float
+        / 1073741824) | round(2) }} GiB
+      - "New capacity required: {{ storage_required_gib }} GiB"
+      - >-
+        Expected remaining capacity:
+        {{ ((storage_vg_details.vg_free | float
+        / 1073741824)
+        - storage_required_gib | int) | round(2) }} GiB

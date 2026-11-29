@@ -1,0 +1,78 @@
+---
+- name: Run storage prechecks
+  ansible.builtin.import_tasks: precheck.yml
+
+- name: Inspect current mount sources
+  ansible.builtin.command:
+    argv:
+      - findmnt
+      - --noheadings
+      - --output
+      - SOURCE
+      - --mountpoint
+      - "{{ item.mount_point }}"
+  register: storage_current_mounts
+  changed_when: false
+  failed_when: storage_current_mounts.rc not in [0, 1]
+  check_mode: false
+  loop: "{{ storage_logical_volumes }}"
+
+- name: Validate existing mount sources
+  ansible.builtin.assert:
+    that:
+      - >-
+        item.stdout | trim in
+        [
+          '/dev/' ~ storage_volume_group ~ '/' ~ item.item.name,
+          '/dev/mapper/' ~
+          (storage_volume_group | replace('-', '--')) ~ '-' ~
+          (item.item.name | replace('-', '--'))
+        ]
+    fail_msg: "Unexpected filesystem mounted at target path."
+  loop: "{{ storage_current_mounts.results }}"
+  when: item.rc == 0
+
+- name: Inspect unmounted target directories
+  ansible.builtin.command:
+    argv:
+      - find
+      - "{{ item.item.mount_point }}"
+      - -mindepth
+      - "1"
+      - -maxdepth
+      - "1"
+      - -print
+      - -quit
+  register: storage_directory_contents
+  changed_when: false
+  failed_when: >-
+    storage_directory_contents.rc != 0
+    and 'No such file or directory'
+    not in storage_directory_contents.stderr
+  check_mode: false
+  environment:
+    LC_ALL: C
+  loop: "{{ storage_current_mounts.results }}"
+  when: item.rc == 1
+
+- name: Protect existing application data
+  ansible.builtin.assert:
+    that:
+      - item.stdout | trim == ''
+    fail_msg: "Target directory is not empty. Migration required."
+  loop: "{{ storage_directory_contents.results }}"
+  when: not item.skipped | default(false)
+
+- name: Manage storage infrastructure
+  when:
+    - storage_configuration_enabled | bool
+    - not ansible_check_mode
+  block:
+    - name: Manage logical volumes
+      ansible.builtin.import_tasks: lvm.yml
+
+    - name: Manage filesystems
+      ansible.builtin.import_tasks: filesystem.yml
+
+    - name: Manage persistent mounts
+      ansible.builtin.import_tasks: mount.yml

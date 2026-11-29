@@ -1,0 +1,44 @@
+---
+- name: Create mount point directories
+  ansible.builtin.file:
+    path: "{{ item.mount_point }}"
+    state: directory
+    owner: "{{ item.owner }}"
+    group: "{{ item.group }}"
+    mode: "{{ item.mode }}"
+  loop: "{{ storage_logical_volumes }}"
+
+- name: Read filesystem UUIDs
+  ansible.builtin.command:
+    argv:
+      - /usr/sbin/blkid
+      - -s
+      - UUID
+      - -o
+      - value
+      - "/dev/{{ storage_volume_group }}/{{ item.name }}"
+  register: storage_filesystem_uuids
+  changed_when: false
+  loop: "{{ storage_logical_volumes }}"
+
+- name: Mount logical volumes persistently
+  ansible.posix.mount:
+    path: "{{ item.item.mount_point }}"
+    src: "UUID={{ item.stdout | trim }}"
+    fstype: "{{ item.item.filesystem }}"
+    opts: defaults
+    dump: "0"
+    passno: "2"
+    state: mounted
+  loop: "{{ storage_filesystem_uuids.results }}"
+  loop_control:
+    label: "{{ item.item.mount_point }}"
+
+- name: Configure mounted filesystem permissions
+  ansible.builtin.file:
+    path: "{{ item.mount_point }}"
+    state: directory
+    owner: "{{ item.owner }}"
+    group: "{{ item.group }}"
+    mode: "{{ item.mode }}"
+  loop: "{{ storage_logical_volumes }}"
