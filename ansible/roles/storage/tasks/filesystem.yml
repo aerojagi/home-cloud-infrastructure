@@ -1,0 +1,37 @@
+---
+- name: Read existing filesystem signatures
+  ansible.builtin.command:
+    argv:
+      - /usr/sbin/wipefs
+      - --no-act
+      - --noheadings
+      - --output
+      - TYPE
+      - "/dev/{{ storage_volume_group }}/{{ item.name }}"
+  register: storage_filesystem_signatures
+  changed_when: false
+  loop: "{{ storage_logical_volumes }}"
+
+- name: Validate existing filesystem signatures
+  ansible.builtin.assert:
+    that:
+      - >-
+        (item.stdout_lines | map('trim') | list)
+        in [[], [item.item.filesystem]]
+      - >-
+        item.stdout | trim != ''
+        or storage_allow_disk_format | bool
+    fail_msg: >-
+      Filesystem creation is not authorized,
+      or an unexpected signature exists.
+  loop: "{{ storage_filesystem_signatures.results }}"
+
+- name: Create missing filesystems
+  community.general.filesystem:
+    fstype: "{{ item.item.filesystem }}"
+    dev: "/dev/{{ storage_volume_group }}/{{ item.item.name }}"
+    force: false
+  loop: "{{ storage_filesystem_signatures.results }}"
+  when:
+    - item.stdout | trim == ''
+    - storage_allow_disk_format | bool

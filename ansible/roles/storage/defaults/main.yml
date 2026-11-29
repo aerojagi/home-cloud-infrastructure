@@ -1,0 +1,28 @@
+---
+storage_configuration_enabled: false
+
+storage_allow_disk_format: false
+storage_allow_lv_shrink: false
+storage_external_disk_enabled: false
+
+storage_volume_group: ubuntu-vg
+storage_root_logical_volume: ubuntu-lv
+
+storage_minimum_vg_reserve_gib: 30
+
+storage_logical_volumes:
+  - name: docker-lv
+    size_gib: 60
+    filesystem: ext4
+    mount_point: /var/lib/docker
+    owner: root
+    group: root
+    mode: "0755"
+
+  - name: apps-lv
+    size_gib: 40
+    filesystem: ext4
+    mount_point: /srv/apps
+    owner: root
+    group: root
+    mode: "0755"

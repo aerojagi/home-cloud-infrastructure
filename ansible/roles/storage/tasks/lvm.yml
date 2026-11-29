@@ -1,0 +1,13 @@
+---
+- name: Create application logical volumes
+  community.general.lvol:
+    vg: "{{ storage_volume_group }}"
+    lv: "{{ item.name }}"
+    size: "{{ item.size_gib }}g"
+    state: present
+    shrink: false
+    force: false
+    resizefs: false
+  loop: "{{ storage_logical_volumes }}"
+  loop_control:
+    label: "{{ item.name }}"

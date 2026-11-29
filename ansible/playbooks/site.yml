@@ -7,3 +7,6 @@
 
 - name: Configure security baseline
   ansible.builtin.import_playbook: security.yml
+
+- name: Configure infrastructure services
+  ansible.builtin.import_playbook: infrastructure.yml
