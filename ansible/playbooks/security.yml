@@ -21,4 +21,16 @@
       when: unattended_upgrades_enabled | bool
       tags:
         - security
-        - updates        
+        - updates
+  tasks:
+    - name: Grant jagan passwordless sudo on home-cloud-01
+      become: true
+      when: inventory_hostname == 'home-cloud-01'        
+      ansible.builtin.copy:
+        dest: /etc/sudoers.d/99-jagan
+        owner: root
+        group: root
+        mode: "0440"
+        content: |
+          jagan ALL=(ALL:ALL) NOPASSWD: ALL
+        validate: /usr/sbin/visudo -cf %s
