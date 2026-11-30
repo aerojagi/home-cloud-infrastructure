@@ -1,0 +1,118 @@
+---
+- name: Configure HTTPS for Nextcloud
+  hosts: home_cloud
+  become: true
+  gather_facts: false
+
+  vars:
+    nextcloud_directory: /srv/apps/nextcloud
+    nextcloud_hostname: vanakkam-chennai.duckdns.org
+    #proxy_probe_id: "ansible-{{ 999999999 | random }}"
+
+  tasks:
+    - name: Generate one probe ID for this run
+      ansible.builtin.set_fact:
+        proxy_probe_id: "ansible-{{ 999999999 | random }}"
+
+    - name: Probe the local Nextcloud backend
+      ansible.builtin.uri:
+        url: "http://127.0.0.1:8081/status.php?proxy_probe={{ proxy_probe_id }}"
+        use_proxy: false
+        return_content: true
+      register: nextcloud_probe
+
+    - name: Verify that Nextcloud setup is complete
+      ansible.builtin.assert:
+        that:
+          - nextcloud_probe.json.installed | bool
+
+    - name: Read the Nextcloud Apache access log
+      ansible.builtin.command:
+        argv:
+          - docker
+          - compose
+          - --project-directory
+          - "{{ nextcloud_directory }}"
+          - logs
+          - --no-log-prefix
+          - --tail
+          - "100"
+          - nextcloud
+      register: nextcloud_logs
+      changed_when: false
+
+    - name: Identify the source address for host-to-container requests
+      ansible.builtin.set_fact:
+        nextcloud_proxy_addresses: >-
+          {{ nextcloud_logs.stdout_lines
+             | select('search', proxy_probe_id)
+             | map('regex_search', '^[0-9]+(?:[.][0-9]+){3}(?= )')
+             | reject('none') | unique | list }}
+
+    - name: Verify the proxy source address was identified
+      ansible.builtin.assert:
+        that:
+          - nextcloud_proxy_addresses | length == 1
+        fail_msg: Could not identify the proxy source in the Apache access log.
+
+    - name: Configure Nextcloud to trust the hostname and proxy
+      ansible.builtin.copy:
+        dest: "{{ nextcloud_directory }}/html/config/home-cloud-proxy.config.php"
+        owner: root
+        group: "33"
+        mode: "0640"
+        content: |
+          <?php
+          $CONFIG = [
+            'trusted_domains' => ['127.0.0.1:8081', '{{ nextcloud_hostname }}'],
+            'trusted_proxies' => ['{{ nextcloud_proxy_addresses | first }}'],
+            'overwrite.cli.url' => 'https://{{ nextcloud_hostname }}',
+          ];
+
+    - name: Install Caddy
+      ansible.builtin.apt:
+        name: caddy
+        state: present
+        update_cache: true
+        cache_valid_time: 3600
+
+    - name: Configure Caddy for automatic Let's Encrypt renewal
+      ansible.builtin.copy:
+        dest: /etc/caddy/Caddyfile
+        owner: root
+        group: root
+        mode: "0644"
+        validate: /usr/bin/caddy validate --adapter caddyfile --config %s
+        content: |
+          {
+              auto_https disable_redirects
+          }
+
+          {{ nextcloud_hostname }} {
+              tls {
+                  issuer acme {
+                      disable_http_challenge
+                  }
+              }
+
+              reverse_proxy 127.0.0.1:8081
+          }
+      notify: Reload Caddy
+    
+    - name: Allow inbound HTTPS for Caddy
+      community.general.ufw:
+        rule: allow
+        port: "443"
+        proto: tcp
+        comment: "Nextcloud HTTPS via Caddy"
+    - name: Enable and start Caddy
+      ansible.builtin.systemd_service:
+        name: caddy
+        enabled: true
+        state: started
+
+  handlers:
+    - name: Reload Caddy
+      ansible.builtin.systemd_service:
+        name: caddy
+        state: reloaded

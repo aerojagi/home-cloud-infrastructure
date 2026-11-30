@@ -1,0 +1,129 @@
+---
+- name: Deploy Nextcloud on the home cloud server
+  hosts: home_cloud
+  become: true
+  gather_facts: false
+
+  vars:
+    nextcloud_directory: /srv/apps/nextcloud
+    nextcloud_archive: /srv/storage/nextcloud-archive
+
+  vars_prompt:
+    - name: nextcloud_db_password
+      prompt: "New password for the Nextcloud database user"
+      private: true
+      confirm: true
+    - name: nextcloud_db_root_password
+      prompt: "New MariaDB root password, different from the database user password"
+      private: true
+      confirm: true
+
+  tasks:
+    - name: Verify both storage mounts
+      ansible.builtin.command:
+        argv:
+          - findmnt
+          - --mountpoint
+          - "{{ item }}"
+          - --noheadings
+      loop:
+        - /srv/apps
+        - /srv/storage
+      changed_when: false
+
+    - name: Create Nextcloud directories on the SSD
+      ansible.builtin.file:
+        path: "{{ nextcloud_directory }}/{{ item }}"
+        state: directory
+        mode: "0755"
+      loop:
+        - html
+        - data
+        - db
+
+    - name: Create the archive directory on the USB disk
+      ansible.builtin.file:
+        path: "{{ nextcloud_archive }}"
+        state: directory
+        owner: "33"
+        group: "33"
+        mode: "0750"
+
+    - name: Create the private database credentials directory
+      ansible.builtin.file:
+        path: "{{ nextcloud_directory }}/secrets"
+        state: directory
+        owner: root
+        group: root
+        mode: "0700"
+
+    - name: Save the database credentials for initial setup
+      ansible.builtin.copy:
+        dest: "{{ nextcloud_directory }}/secrets/{{ item.name }}"
+        content: "{{ item.value }}\n"
+        owner: root
+        group: root
+        mode: "0644"
+        force: false
+      loop:
+        - name: db-password
+          value: "{{ nextcloud_db_password }}"
+        - name: db-root-password
+          value: "{{ nextcloud_db_root_password }}"
+      no_log: true
+      diff: false
+
+    - name: Write the Nextcloud Compose configuration
+      ansible.builtin.copy:
+        dest: "{{ nextcloud_directory }}/compose.yaml"
+        mode: "0644"
+        content: |
+          services:
+            db:
+              image: mariadb:11.4
+              restart: unless-stopped
+              environment:
+                MARIADB_DATABASE: nextcloud
+                MARIADB_USER: nextcloud
+                MARIADB_PASSWORD_FILE: /run/secrets/db-password
+                MARIADB_ROOT_PASSWORD_FILE: /run/secrets/db-root-password
+                APACHE_DISABLE_REWRITE_IP: "1"
+              secrets:
+                - db-password
+                - db-root-password
+              volumes:
+                - ./db:/var/lib/mysql
+              healthcheck:
+                test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+                interval: 10s
+                timeout: 5s
+                retries: 12
+
+            nextcloud:
+              image: nextcloud:33-apache
+              restart: unless-stopped
+              depends_on:
+                db:
+                  condition: service_healthy
+              ports:
+                - "127.0.0.1:8081:80"
+              volumes:
+                - ./html:/var/www/html
+                - ./data:/var/www/html/data
+                - type: bind
+                  source: /srv/storage/nextcloud-archive
+                  target: /mnt/nextcloud-archive
+                  bind:
+                    create_host_path: false
+
+          secrets:
+            db-password:
+              file: ./secrets/db-password
+            db-root-password:
+              file: ./secrets/db-root-password
+
+    - name: Start the Nextcloud Compose project
+      community.docker.docker_compose_v2:
+        project_src: "{{ nextcloud_directory }}"
+        state: present
+        pull: missing
