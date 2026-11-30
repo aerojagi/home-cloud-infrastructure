@@ -101,7 +101,7 @@
         name: ring-recordings-cleanup.timer
         daemon_reload: true
         enabled: true
-        state: started  
+        state: started
 
     - name: Install the event recorder
       ansible.builtin.copy:
