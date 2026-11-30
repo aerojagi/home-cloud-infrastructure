@@ -59,6 +59,7 @@
               restart: unless-stopped
               ports:
                 - "127.0.0.1:55123:55123"
+                - "127.0.0.1:8554:8554"
               volumes:
                 - "./data:/data"
               networks:
