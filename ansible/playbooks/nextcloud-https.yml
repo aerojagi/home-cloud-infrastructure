@@ -7,8 +7,6 @@
   vars:
     nextcloud_directory: /srv/apps/nextcloud
     nextcloud_hostname: vanakkam-chennai.duckdns.org
-    #proxy_probe_id: "ansible-{{ 999999999 | random }}"
-
   tasks:
     - name: Generate one probe ID for this run
       ansible.builtin.set_fact:
@@ -76,6 +74,29 @@
         update_cache: true
         cache_valid_time: 3600
 
+    - name: Create the website directory
+      ansible.builtin.file:
+        path: /srv/www/jagan
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: Install the website test page
+      ansible.builtin.copy:
+        dest: /srv/www/jagan/index.html
+        owner: root
+        group: root
+        mode: "0644"
+        content: |
+          <!doctype html>
+          <html lang="en">
+          <meta charset="utf-8">
+          <title>Jagan's Home Lab</title>
+          <h1>Jagan's Home Lab</h1>
+          <p>Website served by home-cloud-01.</p>
+          </html>
+    
     - name: Configure Caddy for automatic Let's Encrypt renewal
       ansible.builtin.copy:
         dest: /etc/caddy/Caddyfile
@@ -97,8 +118,18 @@
 
               reverse_proxy 127.0.0.1:8081
           }
+                    www.jagan.dynv6.net {
+              tls {
+                  issuer acme {
+                      disable_http_challenge
+                  }
+              }
+
+              root * /srv/www/jagan
+              file_server
+          }
       notify: Reload Caddy
-    
+
     - name: Allow inbound HTTPS for Caddy
       community.general.ufw:
         rule: allow
