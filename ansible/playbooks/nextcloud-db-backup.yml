@@ -1,0 +1,66 @@
+---
+- name: Back up the Nextcloud MariaDB database
+  hosts: home_cloud
+  become: true
+  gather_facts: false
+
+  vars:
+    nextcloud_directory: /srv/apps/nextcloud
+    nextcloud_backup_mount: /srv/storage
+    nextcloud_backup_uuid: c96ceda6-9b78-48f9-aba8-7579fd82fbbf
+    nextcloud_backup_directory: /srv/storage/backups/nextcloud
+
+  tasks:
+    - name: Identify the filesystem mounted for backups
+      ansible.builtin.command:
+        argv:
+          - findmnt
+          - --mountpoint
+          - "{{ nextcloud_backup_mount }}"
+          - --noheadings
+          - --output
+          - UUID
+      register: nextcloud_backup_disk
+      changed_when: false
+
+    - name: Verify the expected USB disk is mounted
+      ansible.builtin.assert:
+        that:
+          - (nextcloud_backup_disk.stdout | trim) == nextcloud_backup_uuid
+        fail_msg: The expected backup disk is not mounted at /srv/storage.
+
+    - name: Create the private backup directory
+      ansible.builtin.file:
+        path: "{{ nextcloud_backup_directory }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0700"
+
+    - name: Dump and verify the Nextcloud database
+      ansible.builtin.shell:
+        executable: /bin/bash
+        cmd: |
+          set -euo pipefail
+          umask 077
+
+          backup_dir={{ nextcloud_backup_directory | quote }}
+          backup_file="$backup_dir/nextcloud-$(date -u +%Y%m%dT%H%M%S%NZ).sql.gz"
+          temp_file="$(mktemp "$backup_dir/.nextcloud-XXXXXXXX")"
+          trap 'rm -f -- "$temp_file"' EXIT
+
+          docker compose --project-directory {{ nextcloud_directory | quote }} \
+            exec -T db sh -ec '
+              MYSQL_PWD="$(cat /run/secrets/db-root-password)" \
+                mariadb-dump --user=root --single-transaction --quick \
+                --routines --events --triggers --databases nextcloud
+            ' | gzip -c > "$temp_file"
+
+          gzip -t -- "$temp_file"
+          mv -- "$temp_file" "$backup_file"
+          printf '%s\n' "$backup_file"
+      register: nextcloud_database_backup
+
+    - name: Report the completed backup
+      ansible.builtin.debug:
+        msg: "Database backup saved to {{ nextcloud_database_backup.stdout }}"
