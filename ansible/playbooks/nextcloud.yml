@@ -100,7 +100,7 @@
                 retries: 12
 
             nextcloud:
-              image: nextcloud:33-apache
+              image: nextcloud:34-apache
               restart: unless-stopped
               depends_on:
                 db:
