@@ -1,0 +1,32 @@
+---
+- name: Grant MausBot passwordless sudo on the test server
+  hosts: home-cloud-01
+  become: true
+  gather_facts: false
+
+  tasks:
+    - name: Install and validate the MausBot sudoers rule
+      ansible.builtin.copy:
+        dest: /etc/sudoers.d/mausbot
+        owner: root
+        group: root
+        mode: "0440"
+        content: |
+          maus ALL=(ALL:ALL) NOPASSWD: ALL
+        validate: /usr/sbin/visudo -cf %s
+
+    - name: Verify that maus can run a command as root without a password
+      ansible.builtin.command:
+        argv:
+          - /usr/sbin/runuser
+          - -u
+          - maus
+          - --
+          - /usr/bin/sudo
+          - -n
+          - /usr/bin/id
+          - -u
+      register: maus_sudo_check
+      changed_when: false
+      failed_when: maus_sudo_check.rc != 0 or maus_sudo_check.stdout != '0'
+      when: not ansible_check_mode
