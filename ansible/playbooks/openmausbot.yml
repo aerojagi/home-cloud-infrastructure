@@ -1,0 +1,74 @@
+---
+- name: Configure private OpenMausBot access
+  hosts: home_cloud
+  become: true
+  gather_facts: false
+
+  tasks:
+    - name: Install and start Tailscale
+      tags: [tailscale]
+      block:
+        - name: Install the Tailscale signing key
+          ansible.builtin.get_url:
+            url: https://pkgs.tailscale.com/stable/ubuntu/resolute.noarmor.gpg
+            dest: /usr/share/keyrings/tailscale-archive-keyring.gpg
+            owner: root
+            group: root
+            mode: "0644"
+
+        - name: Install the Tailscale APT source
+          ansible.builtin.get_url:
+            url: https://pkgs.tailscale.com/stable/ubuntu/resolute.tailscale-keyring.list
+            dest: /etc/apt/sources.list.d/tailscale.list
+            owner: root
+            group: root
+            mode: "0644"
+
+        - name: Install the Tailscale package
+          ansible.builtin.apt:
+            name: tailscale
+            state: present
+            update_cache: true
+
+        - name: Enable the Tailscale daemon
+          ansible.builtin.systemd_service:
+            name: tailscaled.service
+            enabled: true
+            state: started
+
+    - name: Configure the OpenMausBot service
+      tags: [mausbot]
+      block:
+        - name: Install the systemd unit
+          ansible.builtin.copy:
+            dest: /etc/systemd/system/openmausbot.service
+            owner: root
+            group: root
+            mode: "0644"
+            content: |
+              [Unit]
+              Description=OpenMausBot server
+              Wants=network-online.target tailscaled.service
+              After=network-online.target tailscaled.service
+              RequiresMountsFor=/srv/apps/maus-workspace
+
+              [Service]
+              User=maus
+              WorkingDirectory=/home/maus
+              Environment=HOME=/home/maus
+              Environment=PATH=/home/maus/.local/bin:/usr/local/bin:/usr/bin:/bin
+              ExecStart=/home/maus/.local/bin/openmausbot serve --public-url https://home-cloud-01.tail29b116.ts.net:8443 --no-pair
+              Restart=on-failure
+              RestartSec=5s
+              UMask=0077
+
+              [Install]
+              WantedBy=multi-user.target
+          register: mausbot_unit
+
+        - name: Enable OpenMausBot at boot
+          ansible.builtin.systemd_service:
+            name: openmausbot.service
+            daemon_reload: "{{ mausbot_unit.changed }}"
+            enabled: true
+            state: "{{ 'restarted' if mausbot_unit.changed else 'started' }}"
