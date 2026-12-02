@@ -1,0 +1,61 @@
+---
+- name: Grant MausBot access to deploy the portfolio
+  hosts: home_cloud
+  become: true
+  gather_facts: false
+
+  vars:
+    portfolio_root: /srv/www/jagan
+    portfolio_files:
+      - index.html
+      - styles.css
+
+  tasks:
+    - name: Verify that the portfolio root is a real directory
+      ansible.builtin.stat:
+        path: "{{ portfolio_root }}"
+        follow: false
+      register: portfolio_root_status
+      failed_when: not (portfolio_root_status.stat.isdir | default(false))
+
+    - name: Verify that the live portfolio files are regular files
+      ansible.builtin.stat:
+        path: "{{ portfolio_root }}/{{ item }}"
+        follow: false
+      loop: "{{ portfolio_files }}"
+      register: portfolio_file_status
+      failed_when: not (portfolio_file_status.stat.isreg | default(false))
+
+    - name: Allow MausBot to update the existing portfolio files
+      ansible.builtin.file:
+        path: "{{ portfolio_root }}/{{ item }}"
+        state: file
+        owner: maus
+        mode: "0644"
+        follow: false
+      loop: "{{ portfolio_files }}"
+
+    - name: Allow MausBot to replace files in the portfolio directory
+      ansible.builtin.file:
+        path: "{{ portfolio_root }}"
+        state: directory
+        owner: maus
+        mode: "0755"
+        follow: false
+
+    - name: Verify write access as the MausBot account
+      ansible.builtin.command:
+        argv:
+          - /usr/sbin/runuser
+          - -u
+          - maus
+          - --
+          - /usr/bin/test
+          - -w
+          - "{{ item }}"
+      loop:
+        - "{{ portfolio_root }}"
+        - "{{ portfolio_root }}/index.html"
+        - "{{ portfolio_root }}/styles.css"
+      changed_when: false
+      when: not ansible_check_mode
