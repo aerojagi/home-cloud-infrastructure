@@ -16,19 +16,10 @@ storage_configuration_enabled: false
 storage_allow_disk_format: false
 
 
-server_hostname: home-cloud-01
-server_environment: production
-server_description: "Home private cloud server"
-server_network_interface: eno1
-
 # Storage configuration
-storage_configuration_enabled: true
-storage_allow_disk_format: false
+
 storage_allow_lv_shrink: false
 storage_external_disk_enabled: false
-
-storage_volume_group: ubuntu-vg
-storage_root_logical_volume: ubuntu-lv
 storage_minimum_vg_reserve_gib: 30
 
 storage_logical_volumes:
