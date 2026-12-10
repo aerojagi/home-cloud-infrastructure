@@ -1,0 +1,71 @@
+---
+- name: Add private Nextcloud access through Tailscale
+  hosts: home_cloud
+  become: true
+  gather_facts: false
+  vars:
+    nextcloud_public_hostname: vanakkam-chennai.duckdns.org
+    nextcloud_tailnet_port: 8445
+    nextcloud_backend: http://127.0.0.1:8081
+    nextcloud_proxy_config: /srv/apps/nextcloud/html/config/home-cloud-proxy.config.php
+
+  tasks:
+    - name: Read the Tailscale node details
+      ansible.builtin.command: tailscale status --json
+      register: tailscale_node
+      changed_when: false
+
+    - name: Check that the node has an HTTPS name
+      ansible.builtin.assert:
+        that:
+          - (tailscale_node.stdout | from_json).CertDomains | default([]) | length == 1
+
+    - name: Set the private Nextcloud hostname
+      ansible.builtin.set_fact:
+        nextcloud_tailnet_hostname: "{{ (tailscale_node.stdout | from_json).CertDomains | first }}:{{ nextcloud_tailnet_port }}"
+
+    - name: Read existing Tailscale Serve listeners
+      ansible.builtin.command: tailscale serve status --json
+      register: tailscale_serve
+      changed_when: false
+
+    - name: Decode the Tailscale Serve configuration
+      ansible.builtin.set_fact:
+        nextcloud_serve_config: "{{ tailscale_serve.stdout | from_json | default({}, true) }}"
+
+    - name: Ensure the chosen port is free or already serves private Nextcloud
+      ansible.builtin.assert:
+        that:
+          - not (nextcloud_serve_config.AllowFunnel | default({})).get(nextcloud_tailnet_hostname, false)
+          - >-
+            (nextcloud_tailnet_port | string) not in (nextcloud_serve_config.TCP | default({}))
+            or ((nextcloud_serve_config.Web | default({})).get(nextcloud_tailnet_hostname, {})
+            .get('Handlers', {}).get('/', {}).get('Proxy') == nextcloud_backend)
+
+    - name: Add the private hostname to the existing Nextcloud proxy configuration
+      ansible.builtin.lineinfile:
+        path: "{{ nextcloud_proxy_config }}"
+        regexp: "^\\s*'trusted_domains'\\s*=>"
+        line: >-
+          {{ "  'trusted_domains' => ['127.0.0.1:8081', '" ~
+          nextcloud_public_hostname ~ "', '" ~ nextcloud_tailnet_hostname ~ "']," }}
+        insertbefore: '^\];$'
+        backup: true
+
+    - name: Validate the installed Nextcloud proxy configuration
+      ansible.builtin.command: docker exec nextcloud-nextcloud-1 php -l /var/www/html/config/home-cloud-proxy.config.php
+      changed_when: false
+
+    - name: Enable the private Nextcloud listener
+      ansible.builtin.command:
+        argv: [tailscale, serve, --bg, "--https={{ nextcloud_tailnet_port }}", "{{ nextcloud_backend }}"]
+      when: (nextcloud_tailnet_port | string) not in (nextcloud_serve_config.TCP | default({}))
+
+    - name: Verify the private Nextcloud endpoint
+      ansible.builtin.uri:
+        url: "https://{{ nextcloud_tailnet_hostname }}/status.php"
+        use_proxy: false
+      register: nextcloud_tailnet_status
+      until: nextcloud_tailnet_status.status == 200 and nextcloud_tailnet_status.json.installed
+      retries: 5
+      delay: 2
