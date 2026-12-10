@@ -73,6 +73,17 @@
       no_log: true
       diff: false
 
+    # PHP JIT can trigger a false type error while rendering the 2FA page.
+    - name: Disable PHP JIT for Nextcloud
+      ansible.builtin.copy:
+        dest: "{{ nextcloud_directory }}/php-no-jit.ini"
+        content: |
+          opcache.jit=disable
+          opcache.jit_buffer_size=0
+        owner: root
+        group: root
+        mode: "0644"
+
     - name: Write the Nextcloud Compose configuration
       ansible.builtin.copy:
         dest: "{{ nextcloud_directory }}/compose.yaml"
@@ -110,6 +121,7 @@
               volumes:
                 - ./html:/var/www/html
                 - ./data:/var/www/html/data
+                - ./php-no-jit.ini:/usr/local/etc/php/conf.d/zz-nextcloud-no-jit.ini:ro
                 - type: bind
                   source: /srv/storage/nextcloud-archive
                   target: /mnt/nextcloud-archive
